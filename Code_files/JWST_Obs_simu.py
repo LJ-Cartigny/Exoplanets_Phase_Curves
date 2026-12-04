@@ -45,7 +45,7 @@ def phase_curve_visit(planets, redistribution, filter, model, unit, nb_points=10
     :rtype: None
     """
 
-    program_ID, visit, t_start, t_end = np.loadtxt(Code_files_DIR / f"JWST_Obs_times.txt", delimiter=',', skiprows=2, usecols=(0,1,2,3), unpack=True,dtype=str)
+    program_ID, visit, t_start, t_end = np.loadtxt(Code_files_DIR / f"JWST_Obs_times.csv", delimiter=',', skiprows=2, usecols=(0,1,2,3), unpack=True,dtype=str)
 
     t_start = Time(t_start, format='isot', scale='tdb')
     t_end = Time(t_end, format='isot', scale='tdb')

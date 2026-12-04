@@ -19,6 +19,7 @@ Code_files_DIR = Path(__file__).resolve().parents[1] / "Code_files"
 
 from Code_files.Phase_curve_TTV import phase_curve_simulation
 from Code_files.JWST_Obs_simu import phase_curve_visit
+from Code_files.Flux_wavelength import integrate_flux_model_mJy
 
 # Set the style for the plots
 
@@ -29,7 +30,8 @@ mpl.rcParams.update({
     'xtick.labelsize': 18,
     'ytick.labelsize': 18,
     'legend.fontsize': 18,
-    'figure.figsize': (26,16),#(16, 10),
+    'figure.figsize': (26,16),
+    # 'figure.figsize': (16,10), # For article
     'lines.linewidth': 2,
     # 'grid.alpha': 0.5,
     # 'grid.linestyle': '--',
@@ -45,7 +47,7 @@ planets = 'defgh'
 
 redistribution = 0 # 0 for bare rocks, 1 for thick atmospheres (0 by default if comparison is True)
 
-filter = 'F1280W'
+filter = 'F1500W'
 
 unit = 'ppm' # 'ppm' or 'mJy' ('mJy' by default if plot_obs_points is True or model is 'phoenix')
 
@@ -53,15 +55,19 @@ model = 'sphinx' # 'phoenix' or 'sphinx'
 
 save_plots = False # Write True if you want to save the plots
 
+show_plots = True # Write True if you want to show the plots
+
 do_simulation = False # Write True if the simulation hasn't been done yet
 
-plot_individual_planets = True # Write True if you want to plot the individual planets as bare rocks to see their phases
+plot_individual_planets = False # Write True if you want to plot the individual planets as bare rocks to see their phases
 
 comparison = True # Write True if you want to compare the bare rock and thick atmosphere cases
 
-plot_obs_curves = True # Write True if you want to plot the curve to show the observations times
+plot_obs_curves = False # Write True if you want to plot the curve to show the observations times
 
-plot_obs_points = False # Write True if you want to plot the observations points (in mJy) on the phase curves
+plot_obs_points = True # Write True if you want to plot the observations points (in mJy) on the phase curves
+
+remove_inner_planet_flux = True # Write True if you want to remove the flux of the inner planets from the observed fluxes
 
 points_offset = True # Write True if you want to add an offset to the observation points to place them closer to the phase curves (useful if the observations are too far from the phase curves)
 
@@ -84,7 +90,7 @@ points_offset = True # Write True if you want to add an offset to the observatio
 
 # Simulations
 
-program_ID, visit, t_start, t_end, filter_obs, flux_obs, err_obs = np.loadtxt(Code_files_DIR / "JWST_Obs_times.txt", delimiter=',', skiprows=2, unpack=True,dtype=str, usecols=(0,1,2,3,4,7,8))
+program_ID, visit, t_start, t_end, filter_obs, flux_obs, err_obs, planet_obs = np.loadtxt(Code_files_DIR / "JWST_Obs_times.csv", delimiter=',', skiprows=2, unpack=True,dtype=str, usecols=(0,1,2,3,4,7,8,9))
 
 flux_obs = flux_obs.astype(float)
 err_obs = err_obs.astype(float)
@@ -113,14 +119,19 @@ if comparison:
 
 if plot_obs_points or model=='phoenix':
     unit = 'mJy' # If we plot the observed fluxes or use the PHOENIX model, we use mJy as unit
+    flux_star_mJy = integrate_flux_model_mJy(filter,model=model) # Compute the flux of the star in mJy
+    print(f"Flux of the star in {filter} filter using the {model.upper()} model: {flux_star_mJy:.3e} mJy")
+    planets_simu = "bcdefgh"
+else:
+    planets_simu = planets
 
 if do_simulation:
-    phase_curve_visit(planets,redistribution,filter,model,unit,Keplerian=Keplerian)
+    phase_curve_visit(planets_simu,redistribution,filter,model,unit,Keplerian=Keplerian)
     print("Simulating the phase curves between t0 and t_end...")
-    phase_curve_simulation(t0, nb_days, nb_points=nb_points, planets=planets, redistribution=redistribution, filter=filter, model=model, unit=unit, Keplerian=Keplerian, plot=False,save_plot=True,save_txt=True)
+    phase_curve_simulation(t0, nb_days, nb_points=nb_points, planets=planets_simu, redistribution=redistribution, filter=filter, model=model, unit=unit, Keplerian=Keplerian, plot=False,save_plot=True,save_txt=True)
     
     if comparison:
-        phase_curve_simulation(t0, nb_days, nb_points=nb_points, planets=planets, redistribution=1, filter=filter, model=model, unit=unit, Keplerian=Keplerian, plot=False,save_plot=True,save_txt=True)
+        phase_curve_simulation(t0, nb_days, nb_points=nb_points, planets=planets_simu, redistribution=1, filter=filter, model=model, unit=unit, Keplerian=Keplerian, plot=False,save_plot=True,save_txt=True)
 
 if plot_obs_points:
     errorbar_data = []
@@ -146,7 +157,7 @@ if filter == None:
 else:
     if redistribution == 0:
         t_total_simu, phase_curve_total_simu = np.loadtxt(Code_files_DIR / "Phase_curve_TTV_output" / f"phase_curve_total_{planets}_{filter}_{model}_{unit}_{t0}.txt", delimiter=",",skiprows=1, unpack=True)
-        print(f"Amplitude: {np.max(phase_curve_total_simu)-np.min(phase_curve_total_simu):.3e} {unit}")
+        print(f"Phase curve amplitude: {np.max(phase_curve_total_simu)-np.min(phase_curve_total_simu):.3e} {unit}")
     else:
         t_total_simu, phase_curve_total_simu = np.loadtxt(Code_files_DIR / "Phase_curve_TTV_output" / f"phase_curve_total_{planets}_atm_{filter}_{model}_{unit}_{t0}.txt", delimiter=",",skiprows=1, unpack=True)
 
@@ -171,6 +182,7 @@ visit_labels = []
 
 for i in range(len(t_start)):
     t0 = t_start[i]
+    flux_visit = flux_obs[i]
     offset = 0
 
     # To use simulation of the phase curves during the visits
@@ -192,12 +204,35 @@ for i in range(len(t_start)):
         j+=1
         if plot_obs_curves:
             plt.plot(t_visit, phase_curve_total_visit, color = colors[j], label=program_ID[i], linewidth=3)
-        if plot_obs_points and filter_obs[i]==filter and (not (np.isnan(flux_obs[i]))):
+        
+        if plot_obs_points and filter_obs[i]==filter and (not (np.isnan(flux_visit))):
+
+            # Removing flux from inner planets
+
+            if remove_inner_planet_flux:
+                if planet_obs[i] == 'b':
+                    p = 'c'
+                    t_inner, flux_inner = np.loadtxt(Code_files_DIR / "Phase_curve_TTV_output" / f"phase_curve_{p}_{filter}_{model}_{unit}_{t0}.txt", delimiter=",", skiprows=1, unpack=True)
+                    flux_inner -= flux_star_mJy
+                    print(f"\nMean flux of planet {p} during {program_ID[i]} visit {visit[i]}: {np.mean(flux_inner):.3e} {unit}")
+                elif planet_obs[i] == 'c':
+                    p = 'b'
+                    t_inner, flux_inner = np.loadtxt(Code_files_DIR / "Phase_curve_TTV_output" / f"phase_curve_{p}_{filter}_{model}_{unit}_{t0}.txt", delimiter=",", skiprows=1, unpack=True)
+                    flux_inner -= flux_star_mJy
+                    print(f"\nMean flux of planet {p} during {program_ID[i]} visit {visit[i]}: {np.mean(flux_inner):.3e} {unit}")
+                else:
+                    flux_inner = 0
+                    print(f"\nNo inner planet flux to remove during {program_ID[i]} visit {visit[i]}")
+        
+                flux_visit -= np.mean(flux_inner)
+
+            # Adding offset to the observed points to place them closer to the phase curves (useful if the observations are too far from the phase curves)
+
             if points_offset and program_ID[i] == 'GTO_1279':
                 if model == "phoenix":
                     offset = -0.16
                 else:
-                    offset = 0.04
+                    offset = 0.041
             elif points_offset and program_ID[i] == 'GO_5191':
                 if model == "phoenix":
                     offset = -0.19
@@ -215,12 +250,35 @@ for i in range(len(t_start)):
                     offset = -0.06
             else:
                 offset = 0
-            plt.errorbar(np.mean(t_visit), flux_obs[i]+offset, yerr=err_obs[i], fmt='h', color=colors[j], markersize=10, elinewidth=4, capsize=10, label=program_ID[i]+" (observed)", zorder=10)
-            errorbar_data.append((np.mean(t_visit), flux_obs[i]+offset, err_obs[i], dict(fmt='h',color=colors[j], markersize=10, elinewidth=4, capsize=10, label=program_ID[i]+" (observed)", zorder=10)))
+            plt.errorbar(np.mean(t_visit), flux_visit+offset, yerr=err_obs[i], fmt='h', color=colors[j], markersize=10, elinewidth=4, capsize=10, label=program_ID[i]+" (observed)", zorder=10)
+            errorbar_data.append((np.mean(t_visit), flux_visit+offset, err_obs[i], dict(fmt='h',color=colors[j], markersize=10, elinewidth=4, capsize=10, label=program_ID[i]+" (observed)", zorder=10)))
     else:
         if plot_obs_curves:
             plt.plot(t_visit, phase_curve_total_visit, color = colors[j], linewidth=3)
-        if plot_obs_points and filter_obs[i]==filter and (not (np.isnan(flux_obs[i]))):
+
+        if plot_obs_points and filter_obs[i]==filter and (not (np.isnan(flux_visit))):
+
+            # Removing flux from inner planets
+
+            if remove_inner_planet_flux:       
+                if planet_obs[i] == 'b':
+                    p = 'c'
+                    t_inner, flux_inner = np.loadtxt(Code_files_DIR / "Phase_curve_TTV_output" / f"phase_curve_{p}_{filter}_{model}_{unit}_{t0}.txt", delimiter=",", skiprows=1, unpack=True)
+                    flux_inner -= flux_star_mJy
+                    print(f"Mean flux of planet {p} during {program_ID[i]} visit {visit[i]}: {np.mean(flux_inner):.3e} {unit}")
+                elif planet_obs[i] == 'c':
+                    p = 'b'
+                    t_inner, flux_inner = np.loadtxt(Code_files_DIR / "Phase_curve_TTV_output" / f"phase_curve_{p}_{filter}_{model}_{unit}_{t0}.txt", delimiter=",", skiprows=1, unpack=True)
+                    flux_inner -= flux_star_mJy
+                    print(f"Mean flux of planet {p} during {program_ID[i]} visit {visit[i]}: {np.mean(flux_inner):.3e} {unit}")
+                else:
+                    flux_inner = 0
+                    print(f"No inner planet flux to remove during {program_ID[i]} visit {visit[i]}")
+        
+                flux_visit -= np.mean(flux_inner)
+
+            # Adding offset to the observed points to place them closer to the phase curves (useful if the observations are too far from the phase curves)
+
             if points_offset and program_ID[i] == 'GTO_1279':
                 if model == "phoenix":
                     offset = -0.16
@@ -243,14 +301,14 @@ for i in range(len(t_start)):
                     offset = -0.06
             else:
                 offset = 0
-            plt.errorbar(np.mean(t_visit), flux_obs[i]+offset, yerr=err_obs[i], fmt='h', color=colors[j], markersize=10, elinewidth=4, capsize=10, zorder=10)
+            plt.errorbar(np.mean(t_visit), flux_visit+offset, yerr=err_obs[i], fmt='h', color=colors[j], markersize=10, elinewidth=4, capsize=10, zorder=10)
             # errorbar_data.append((np.mean(t_visit), flux_obs[i]+offset, err_obs[i], dict(fmt='h',color=colors[j], markersize=5, elinewidth=2, capsize=5, zorder=10)))
-            errorbar_data.append((np.mean(t_visit), flux_obs[i]+offset, err_obs[i], dict(fmt='h',color=colors[j], markersize=10, elinewidth=4, capsize=10, label=program_ID[i]+" (observed)", zorder=10)))
+            errorbar_data.append((np.mean(t_visit), flux_visit+offset, err_obs[i], dict(fmt='h',color=colors[j], markersize=10, elinewidth=4, capsize=10, label=program_ID[i]+" (observed)", zorder=10)))
     
     # Add visit label
     if plot_obs_points:
         x_text = np.mean(t_visit)
-        y_text = flux_obs[i]+1.5*err_obs[i] + offset
+        y_text = flux_visit+1.5*err_obs[i] + offset
         fontsize = 30
         # plt.text(x_text, y_text, "Visit "+visit[i], fontsize=30, ha='center', va='bottom', color = colors[j], bbox=dict(facecolor='white', alpha=0.6, edgecolor='white', boxstyle='square,pad=0.3'), zorder=10)
         
@@ -287,10 +345,18 @@ for i in range(len(t_start)):
 # )
 
 plt.xlabel(r"Time ($BJD_{TBD} - 2450000$)")
+
+if filter == None:
+    wavelength = " bolometric"
+elif filter == 'F1280W':
+    wavelength = " at 12.8 μm"
+elif filter == 'F1500W':
+    wavelength = " at 15 μm"
+
 if unit == 'ppm':
-    plt.ylabel(r"$F_{planet}/F_{star}$ (ppm)")
+    plt.ylabel(r"$F_{planet}/F_{star}$ (ppm)" + wavelength)
 else:
-    plt.ylabel(r"$F_{star}+F_{planet}$ (mJy)")
+    plt.ylabel(r"$F_{star}+F_{planet}$ (mJy)" + wavelength)
 
 # if filter == None:  # No title for article figures
 #     plt.title("JWST Observations over the phase curves of TRAPPIST-1 planets with bolometric fluxes from Oct 2022 to Dec 2024")
@@ -324,7 +390,9 @@ if save_plots:
 lines = plt.gca().get_lines()
 texts = plt.gca().texts
 ax_orig = plt.gca()
-plt.show()
+
+if show_plots:
+    plt.show()
 
 
 
@@ -464,9 +532,9 @@ else:
 
 fig.text(0.5, 0.01, r"Time ($BJD_{TBD} - 2450000$)", ha="center")
 if unit == 'ppm':
-    fig.text(0.05, 0.5, r"$F_{p}/F_{s}$ (ppm)", va="center", rotation="vertical")
+    fig.text(0.05, 0.5, r"$F_{p}/F_{s}$ (ppm)" + wavelength, va="center", rotation="vertical")
 else:
-    fig.text(0.05, 0.5, r"$F_{s}+F_{p}$ (mJy)", va="center", rotation="vertical")
+    fig.text(0.05, 0.5, r"$F_{s}+F_{p}$ (mJy)" + wavelength, va="center", rotation="vertical")
 plt.subplots_adjust(wspace=0.05)
 
 # if filter == None: # No title for article figures
@@ -497,4 +565,5 @@ if save_plots:
         else:
             plt.savefig(Code_files_DIR / "JWST_Obs_plots" / f"JWST_Obs_phase_curves_{planets}_{filter}_{model}_{unit}_Oct2022-Dec2024_zoom.pdf", bbox_inches='tight')
 
-plt.show()
+if show_plots:
+    plt.show()

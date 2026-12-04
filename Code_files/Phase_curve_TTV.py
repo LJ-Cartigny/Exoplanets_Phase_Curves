@@ -598,11 +598,11 @@ def phase_curve_simulation(t0, nb_days, nb_points=10000, planets='bcdefgh', redi
             plt.plot(t_h_TTV,phase_curve_h_TTV,label="h")
         if total:
             plt.plot(t,phase_curve_total,'--',color='grey',label="Total")
-        plt.xlabel(r"Time ($BJD_{TBD} - 2450000$)")
+        plt.xlabel(r"Time ($BJD_{TBD} - 2450000$)", size=14)
         if unit == 'ppm':
-            plt.ylabel(r"$F_{planet}/F_{star}$ (ppm)")
+            plt.ylabel(r"$F_{planet}/F_{star}$ (ppm)", size=14)
         elif unit == 'mJy':
-            plt.ylabel(r"$F_{star} + F_{planet}$ (mJy)")
+            plt.ylabel(r"$F_{star} + F_{planet}$ (mJy)", size=14)
         else:
             raise ValueError("The unit must be 'ppm' or 'mJy'.")
 
@@ -613,7 +613,11 @@ def phase_curve_simulation(t0, nb_days, nb_points=10000, planets='bcdefgh', redi
                 plt.title("Simulation of phase curves of planets of TRAPPIST-1 as bare rocks with MIRI "+filter+" filter using the "+model.upper()+" model")
             else:
                 plt.title("Simulation of phase curves of planets of TRAPPIST-1 with atmospheres with MIRI "+filter+" filter using the "+model.upper()+" model")
-        plt.legend()
+       
+        legend = plt.legend()
+        for line in legend.get_lines():
+            line.set_linewidth(2)
+
         plt.grid()
 
         if save_plot:
